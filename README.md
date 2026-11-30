@@ -6,12 +6,12 @@ YouTube (dark UI) jaisa dikhne wala web app. Android app [New-pipe-youtube-clone
 
 - Home feed + category chips (NEET, Physics, Chemistry...), refresh, infinite scroll
 - Search (suggestions, recent searches, YouTube link paste karo to seedha video khulta hai)
-- Video player (YouTube ka embedded player): fullscreen, speed, autoplay next
+- Ad-free player: video seedha stream se chalta hai (quality picker, speed, fullscreen, autoplay next). Stream na mile to YouTube ka embedded player (usme ads aa sakte hain). Settings → Player se badal sakte ho
 - Mini player (video minimize karo, browsing jaari rakho) aur swipe/back se minimize
 - Description (clickable links + timestamps), comments, related videos, channel pages
 - Subscriptions (local, bina login), History, Watch later, Liked videos
 - Download links (jab API instance streams de)
-- Shorts tab
+- Shorts tab: YouTube jaisa full-screen vertical swipe feed, autoplay + loop, like/save/share
 - Dark + light theme (phone ki setting ke hisaab se, Settings mein badal sakte ho)
 - Phone mein "Add to Home screen" se app jaisa install hota hai (PWA)
 - `?v=VIDEO_ID` wale links seedha video kholte hain

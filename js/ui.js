@@ -94,9 +94,23 @@ const row = (v, trailing = '') => `<article class="vrow" data-act="play" data-id
   <div class="thumb"><img loading="lazy" alt="" src="${Api.thumb(v.id)}">${durBadge(v.duration)}</div>
   <div class="cinfo"><h3 class="ctitle">${esc(v.title)}</h3><p class="cmeta wrap">${esc(meta(v))}</p></div>${trailing}</article>`;
 
-const shortCard = (v) => `<article class="scard" data-act="play" data-id="${esc(v.id)}">
-  <div class="sthumb"><img loading="lazy" alt="" src="https://i.ytimg.com/vi/${esc(v.id)}/oar2.jpg" onerror="this.onerror=null;this.src='${Api.thumb(v.id)}';this.classList.add('fb')"></div>
-  <h3 class="ctitle">${esc(v.title)}</h3><p class="cmeta">${esc(fmtViews(v.views))}</p></article>`;
+const shortSlide = (v) => `<section class="sslide" data-id="${esc(v.id)}">
+  <img class="sposter" alt="" src="${Api.thumb(v.id)}">
+  <div class="splay"></div>
+  <div class="stap" data-act="stap"></div>
+  <div class="sinfo">
+    <div class="srow2">${avatar(v.uploader, v.avatar, 32, `data-act="channel" data-ch="${esc(v.uploaderId)}"`)}
+      <b data-act="channel" data-ch="${esc(v.uploaderId)}">${esc(v.uploader)}</b>
+      ${v.uploaderId ? `<button class="ssub" data-act="ssub" data-id="${esc(v.id)}">${Store.has('subs', v.uploaderId) ? 'Subscribed' : 'Subscribe'}</button>` : ''}</div>
+    <p class="stitle2">${esc(v.title)}</p>
+  </div>
+  <div class="sact">
+    <button class="sbtn${Store.has('liked', v.id) ? ' on' : ''}" data-act="slike" data-id="${esc(v.id)}" aria-label="Like">${I('up')}<span>Like</span></button>
+    <button class="sbtn${Store.has('later', v.id) ? ' on' : ''}" data-act="slater" data-id="${esc(v.id)}" aria-label="Save">${I('later')}<span>Save</span></button>
+    <button class="sbtn" data-act="sshare" data-id="${esc(v.id)}" aria-label="Share">${I('share')}<span>Share</span></button>
+  </div>
+  <div class="splayicon">${I('play')}</div>
+</section>`;
 
 const spinner = '<div class="center"><div class="spin"></div></div>';
 const errorView = (msg) => `<div class="center col"><b>Kuch gadbad ho gayi</b><p class="muted">${esc(msg)}</p><button class="btn" data-act="retry">Retry</button></div>`;

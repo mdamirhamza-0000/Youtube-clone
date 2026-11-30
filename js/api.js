@@ -115,7 +115,7 @@ const Api = (() => {
     };
   }
   async function iVideo(b, id) {
-    const d = await getJSON(`${b}/api/v1/videos/${id}`, 10000);
+    const d = await getJSON(`${b}/api/v1/videos/${id}?local=true`, 10000);
     if (!d || !d.title) throw new Error('bad');
     const av = (d.authorThumbnails || []).slice(-1)[0];
     return {
@@ -135,7 +135,17 @@ const Api = (() => {
       },
     };
   }
-  const video = (id) => any([...pBases().map((b) => () => pVideo(b, id)), ...iBases().map((b) => () => iVideo(b, id))]);
+  const cache = (store, fn) => (id) => {
+    if (!store.has(id)) {
+      const p = fn(id);
+      store.set(id, p);
+      p.catch(() => store.delete(id));
+      if (store.size > 40) store.delete(store.keys().next().value);
+    }
+    return store.get(id);
+  };
+  const vCache = new Map();
+  const video = cache(vCache, (id) => any([...pBases().map((b) => () => pVideo(b, id)), ...iBases().map((b) => () => iVideo(b, id))]));
 
   // ---------- comments ----------
   const pC = (c) => ({
@@ -248,11 +258,12 @@ const Api = (() => {
   }
 
   // ---------- download: sirf wahi instance jo asal mein streams de ----------
-  function streams(id) {
+  const sCache = new Map();
+  const streams = cache(sCache, (id) => {
     const has = (d) => d.streams && (d.streams.video.length || d.streams.audio.length);
     const wrap = (f) => () => f().then((d) => { if (!has(d)) throw new Error('no streams'); return d.streams; });
     return any([...pBases().map((b) => wrap(() => pVideo(b, id))), ...iBases().map((b) => wrap(() => iVideo(b, id)))]);
-  }
+  });
 
   // ---------- search suggestions (Google ka public suggest endpoint, JSONP) ----------
   function suggest(q) {
@@ -275,5 +286,13 @@ const Api = (() => {
     });
   }
 
-  return { thumb, search, video, comments, channel, suggest, relatedBySearch, streams };
+  /** Seedha <video> mein chalne layak (video+audio) streams, achhi quality pehle. */
+  async function playable(id) {
+    const st = await streams(id);
+    const q = (s) => parseInt(s.label, 10) || 0;
+    const list = st.video.filter((s) => !/webm/i.test(s.label) || st.video.length === 1);
+    return (list.length ? list : st.video).slice().sort((a, b) => q(b) - q(a));
+  }
+
+  return { playable, thumb, search, video, comments, channel, suggest, relatedBySearch, streams };
 })();

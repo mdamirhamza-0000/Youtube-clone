@@ -37,7 +37,7 @@ function infinite(host, fetchPage, o = {}) {
   const render = o.render || card;
   let next = null, done = !!o.done, busy = false, first = !(o.prefill && o.prefill.length);
   host.innerHTML = '';
-  if (!first) host.insertAdjacentHTML('beforeend', o.prefill.map(render).join(''));
+  if (!first) { host.insertAdjacentHTML('beforeend', o.prefill.map(render).join('')); if (o.onAdd) o.onAdd(); }
   const sent = document.createElement('div');
   sent.className = 'sentinel';
   host.after(sent);
@@ -54,6 +54,7 @@ function infinite(host, fetchPage, o = {}) {
       if (!r.next) done = true;
       reg(r.items);
       host.insertAdjacentHTML('beforeend', r.items.map(render).join(''));
+      if (o.onAdd) o.onAdd();
       if (first && !host.children.length) host.innerHTML = o.empty || '<div class="center muted">Kuch nahi mila.</div>';
       first = false;
     } catch (e) {
@@ -81,6 +82,7 @@ function route() {
   S.skipSave = false;
   S.rid++;
   if (S.io) { S.io.disconnect(); S.io = null; }
+  shortsCleanup();
   hideMenu();
 
   const h = location.hash.replace(/^#/, '') || '/';
@@ -91,6 +93,7 @@ function route() {
 
   const tabIdx = { '': 0, shorts: 1, subs: 2, you: 3 }[seg];
   document.body.classList.toggle('no-nav', tabIdx === undefined);
+  document.body.classList.toggle('on-shorts', seg === 'shorts');
   document.querySelectorAll('#nav button').forEach((b, i) => b.classList.toggle('sel', i === tabIdx));
   S.cur = seg || 'home';
   if (seg === '') S.cur = 'home';
@@ -229,12 +232,77 @@ function searchScreen(q) {
 }
 
 // ======================================================================= shorts
+const SH = { active: null, io: null, tok: 0 };
+
+function shortsCleanup() {
+  if (SH.io) { SH.io.disconnect(); SH.io = null; }
+  if (SH.active) deactivateShort(SH.active);
+  SH.active = null;
+}
+
+function deactivateShort(el) {
+  if (!el) return;
+  const box = el.querySelector('.splay');
+  if (box) {
+    box.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
+    box.innerHTML = '';
+  }
+  el.classList.remove('active', 'paused');
+}
+
+async function activateShort(el) {
+  if (SH.active === el) return;
+  deactivateShort(SH.active);
+  SH.active = el;
+  const tok = ++SH.tok;
+  const id = el.dataset.id;
+  el.classList.add('active');
+  const box = el.querySelector('.splay');
+  box.innerHTML = '';
+  const v0 = V.get(id);
+  if (v0) Store.push('history', Store.slim(v0));
+
+  const embed = () => {
+    if (SH.active !== el || SH.tok !== tok) return;
+    box.innerHTML = `<iframe src="${embedUrl(id, `&loop=1&playlist=${id}&controls=0`)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    el.classList.add('embed');
+  };
+
+  let q = null;
+  if (adfree()) { try { q = await withTimeout(Api.playable(id), 6000); } catch (e) { q = null; } }
+  if (SH.active !== el || SH.tok !== tok) return;
+  if (q && q.length) {
+    let qi = Math.max(0, q.findIndex((s) => (parseInt(s.label, 10) || 0) <= 720));
+    const v = document.createElement('video');
+    v.loop = true; v.playsInline = true; v.autoplay = true;
+    v.setAttribute('playsinline', '');
+    v.onerror = () => { if (qi < q.length - 1) { qi++; v.src = q[qi].url; v.play().catch(() => {}); } else embed(); };
+    v.onpause = () => el.classList.toggle('paused', true);
+    v.onplay = () => el.classList.toggle('paused', false);
+    v.src = q[qi].url;
+    box.appendChild(v);
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  } else {
+    embed();
+  }
+  // agla Short pehle se taiyar rakho
+  const nx = el.nextElementSibling;
+  if (nx && nx.dataset.id && adfree()) Api.playable(nx.dataset.id).catch(() => {});
+}
+
 function shortsScreen() {
-  view.innerHTML = `${head()}<div id="shorts" class="sgrid"></div>`;
-  // Alag-alag queries try karo; jo Short (<= 61 sec) de, wahi dikhao
+  if (P.id) closePlayer(); // Shorts ke saath purana player band
+  view.innerHTML = `<div class="sttl">Shorts</div><div class="sscroll"><div id="shorts"></div></div>`;
+  const scroller = $('.sscroll');
+  SH.io = new IntersectionObserver((es) => {
+    es.forEach((e) => { if (e.isIntersecting && e.intersectionRatio >= 0.6) activateShort(e.target); });
+  }, { root: scroller, threshold: [0.6] });
+  const watch = () => document.querySelectorAll('.sslide:not([data-obs])').forEach((n) => { n.dataset.obs = '1'; SH.io.observe(n); });
+
+  // Alag-alag queries try karo; sirf asli Short (duration 1..61 sec) rakho
   const qs = ['NEET shorts', '#shorts NEET', 'physics shorts', 'chemistry shorts', 'biology shorts', 'motivation shorts'];
   const st = { qi: 0, next: null, seen: new Set(), fails: 0 };
-  const isShort = (v) => v.duration > 0 && v.duration <= 61; // sirf asli Short (pakki duration)
+  const isShort = (v) => v.duration > 0 && v.duration <= 61;
   infinite($('#shorts'), async () => {
     for (let tries = 0; tries < qs.length * 2; tries++) {
       if (st.qi >= qs.length) return { items: [], next: null };
@@ -251,7 +319,7 @@ function shortsScreen() {
       }
     }
     return { items: [], next: null };
-  }, { render: shortCard, empty: '<div class="center muted">Koi Short nahi mila. Refresh karke dekho ya baad mein try karo.</div>' });
+  }, { render: shortSlide, onAdd: watch, empty: '<div class="center muted sempty">Koi Short nahi mila. Refresh karke dekho ya baad mein try karo.</div>' });
 }
 
 // ======================================================================= subscriptions / you / lists
@@ -298,6 +366,9 @@ function settingsScreen() {
   view.innerHTML = `${subTop('Settings')}<div class="settings">
     <h4>Theme</h4>
     <div class="chips wrap">${[['auto', 'Phone ke hisaab se'], ['dark', 'Dark'], ['light', 'Light']].map(([v, l]) => `<button class="chip${t === v ? ' sel' : ''}" data-act="theme" data-v="${v}">${l}</button>`).join('')}</div>
+    <h4>Player</h4>
+    <div class="chips wrap">${[['on', 'Ad-free (direct stream)'], ['off', 'YouTube player']].map(([v, l]) => `<button class="chip${Store.setting('adfree', 'on') === v ? ' sel' : ''}" data-act="adfree" data-v="${v}">${l}</button>`).join('')}</div>
+    <p class="muted">Ad-free mode mein video seedha stream se chalta hai (ads nahi aate). Stream na mile to apne aap YouTube ka player chalta hai (usme ads aa sakte hain).</p>
     <h4>API instance (optional)</h4>
     <p class="muted">Videos ki list/comments Piped ya Invidious public instances se aate hain. Agar koi instance band ho jaye to apna instance yahan daalo (https://...).</p>
     <label>Piped API URL<input id="setPiped" type="url" placeholder="https://pipedapi.example.com" value="${esc(Store.setting('piped'))}"></label>
@@ -369,8 +440,11 @@ function toggleLater(v) {
 }
 
 // ======================================================================= player
-const P = { yt: null, ready: false, id: null, initial: null, expanded: false, pushed: false, state: -1, info: {}, related: [], comments: null, loading: false, fallback: false, disliked: false };
+const P = { yt: null, ready: false, id: null, initial: null, expanded: false, pushed: false, state: -1, info: {}, related: [], comments: null, loading: false, fallback: false, disliked: false, mode: '', quals: [], q: 0 };
 let ytLoading = null;
+const nvp = () => $('#nvp');
+const adfree = () => Store.setting('adfree', 'on') !== 'off';
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 function loadYT() {
   if (window.YT && YT.Player) return Promise.resolve();
@@ -386,9 +460,87 @@ function loadYT() {
   return ytLoading;
 }
 
-function embedUrl(id) { return `https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1`; }
+function embedUrl(id, extra = '') { return `https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1${extra}`; }
+
+function setState(n) {
+  P.state = n;
+  $('#miniPlay').innerHTML = I(n === 1 ? 'pause' : 'play');
+  if (n === 1) $('#ytErr').classList.add('hidden');
+  if (n === 0) { // video khatam: agla related chalao
+    const nxt = P.related.find((v) => v.id !== P.id);
+    if (nxt) openVideo(nxt.id, !P.expanded);
+  }
+}
+
+/** Dono players (direct stream / YouTube embed) ke liye ek jaisa control. */
+const Pl = {
+  play() { if (P.mode === 'native') nvp().play().catch(() => {}); else if (P.ready) P.yt.playVideo(); },
+  pause() { if (P.mode === 'native') nvp().pause(); else if (P.ready) P.yt.pauseVideo(); },
+  seek(t) { if (P.mode === 'native') nvp().currentTime = t; else if (P.ready) P.yt.seekTo(t, true); },
+  ok() { return P.mode === 'native' || (P.mode === 'embed' && P.ready); },
+  rate() { return P.mode === 'native' ? nvp().playbackRate : P.yt.getPlaybackRate(); },
+  setRate(r) { if (P.mode === 'native') nvp().playbackRate = r; else P.yt.setPlaybackRate(r); },
+  rates() { return P.mode === 'native' ? [0.5, 0.75, 1, 1.25, 1.5, 2] : (P.yt.getAvailablePlaybackRates() || [0.5, 1, 1.5, 2]).filter((r) => r <= 2); },
+  time() { try { return P.mode === 'native' ? nvp().currentTime : P.yt.getCurrentTime(); } catch (e) { return 0; } },
+  dur() { try { return P.mode === 'native' ? (nvp().duration || 0) : P.yt.getDuration(); } catch (e) { return 0; } },
+};
+
+/** Chalta hua video band karo (dono modes). */
+function stopAll() {
+  const v = nvp();
+  v.pause();
+  v.removeAttribute('src');
+  v.load();
+  try { if (P.yt && P.ready) P.yt.stopVideo(); } catch (e) { /* ignore */ }
+  const f = $('#ytp');
+  if (P.fallback && f && f.tagName === 'IFRAME') f.src = 'about:blank';
+}
 
 async function startPlayer(id) {
+  stopAll();
+  P.mode = '';
+  P.quals = [];
+  if (adfree()) {
+    try {
+      const q = await withTimeout(Api.playable(id), 7000);
+      if (P.id !== id) return;
+      if (q.length) { playNative(id, q); return; }
+    } catch (e) {
+      if (P.id !== id) return;
+    }
+  }
+  startEmbed(id);
+}
+
+function playNative(id, quals) {
+  P.mode = 'native';
+  P.quals = quals;
+  P.q = Math.max(0, quals.findIndex((s) => (parseInt(s.label, 10) || 0) <= 720)); // 720p ya usse neeche ki best
+  const v = nvp();
+  v.classList.remove('hidden');
+  $('#ytp').classList.add('hidden');
+  v.onplay = () => setState(1);
+  v.onpause = () => { if (!v.ended) setState(2); };
+  v.onended = () => setState(0);
+  v.onerror = () => { // stream chala nahi: YouTube ke player par lautao
+    if (P.id !== id || P.mode !== 'native') return;
+    if (P.q < P.quals.length - 1) { P.q++; v.src = P.quals[P.q].url; v.play().catch(() => {}); return; }
+    startEmbed(id);
+  };
+  v.src = quals[P.q].url;
+  v.play().catch(() => {});
+  paintInfo();
+}
+
+async function startEmbed(id) {
+  const v = nvp();
+  v.pause();
+  v.removeAttribute('src');
+  v.classList.add('hidden');
+  $('#ytp').classList.remove('hidden');
+  P.mode = 'embed';
+  P.quals = [];
+  paintInfo();
   try { await loadYT(); } catch (e) { P.fallback = true; }
   if (P.id !== id) return; // user ne dusra video khol liya
   if (P.fallback || !(window.YT && YT.Player)) {
@@ -412,8 +564,8 @@ async function startPlayer(id) {
     P.yt = new YT.Player('ytp', {
       width: '100%', height: '100%', videoId: id, playerVars: vars,
       events: {
-        onReady: () => { P.ready = true; if (P.id && P.id !== P.initial) P.yt.loadVideoById(P.id); },
-        onStateChange: onPlayerState,
+        onReady: () => { P.ready = true; if (P.id && P.id !== P.initial && P.mode === 'embed') P.yt.loadVideoById(P.id); },
+        onStateChange: (e) => setState(e.data),
         onError: () => { $('#ytErr').classList.remove('hidden'); $('#ytErrLink').href = 'https://www.youtube.com/watch?v=' + P.id; },
       },
     });
@@ -422,14 +574,18 @@ async function startPlayer(id) {
   }
 }
 
-function onPlayerState(e) {
-  P.state = e.data;
-  $('#miniPlay').innerHTML = I(e.data === 1 ? 'pause' : 'play');
-  if (e.data === 1) $('#ytErr').classList.add('hidden');
-  if (e.data === 0) { // video khatam: agla related chalao
-    const nxt = P.related.find((v) => v.id !== P.id);
-    if (nxt) openVideo(nxt.id, !P.expanded);
-  }
+function pickQuality(el) {
+  showMenu(el, P.quals.map((s, i) => ({
+    label: `${s.label}${i === P.q ? '  ✓' : ''}`,
+    fn: () => {
+      const v = nvp(), t = v.currentTime;
+      P.q = i;
+      v.src = s.url;
+      v.onloadedmetadata = () => { v.currentTime = t; v.onloadedmetadata = null; };
+      v.play().catch(() => {});
+      paintInfo();
+    },
+  })));
 }
 
 function expand() {
@@ -456,9 +612,8 @@ function minimize() {
 }
 
 function closePlayer() {
-  try { if (P.yt && P.ready) P.yt.stopVideo(); } catch (e) { /* ignore */ }
-  const f = $('#ytp');
-  if (P.fallback && f && f.tagName === 'IFRAME') f.src = 'about:blank';
+  stopAll();
+  P.mode = '';
   P.id = null;
   P.expanded = false;
   P.state = -1;
@@ -560,6 +715,7 @@ function paintInfo() {
       <button class="pill${later ? ' on' : ''}" data-act="wlater">${I('later')}${later ? 'Saved' : 'Save'}</button>
       <button class="pill" data-act="download">${I('download')}Download</button>
       <button class="pill" data-act="speed">${I('speed')}Speed</button>
+      ${P.quals.length > 1 ? `<button class="pill" data-act="quality">${I('settings')}${esc(P.quals[P.q].label.split(' ')[0])}</button>` : ''}
     </div>
     ${d.desc ? `<div class="desc" data-act="desc"><div class="desc-t">${rich(d.desc)}</div><span class="more">…more</span></div>` : ''}`;
 }
@@ -663,6 +819,7 @@ document.addEventListener('click', (e) => {
       toast('Clear ho gaya');
       route();
       break;
+    case 'adfree': Store.setSetting('adfree', el.dataset.v); route(); break;
     case 'theme': Store.setSetting('theme', el.dataset.v); applyTheme(); route(); break;
     case 'saveinst':
       Store.setSetting('piped', $('#setPiped').value.trim());
@@ -693,18 +850,49 @@ document.addEventListener('click', (e) => {
     case 'wlater': toggleLater(P.info); paintInfo(); break;
     case 'download': openDownload(); break;
     case 'closedlg': closeDialog(); break;
+    case 'quality': pickQuality(el); break;
+    case 'stap': {
+      const v = el.parentElement.querySelector('video');
+      if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); }
+      break;
+    }
+    case 'slike': {
+      const sv = V.get(id);
+      if (!sv) break;
+      const on = Store.toggle('liked', Store.slim(sv));
+      el.classList.toggle('on', on);
+      toast(on ? 'Liked videos mein add hua' : 'Like hata diya');
+      break;
+    }
+    case 'slater': {
+      const sv = V.get(id);
+      if (!sv) break;
+      const on = Store.toggle('later', Store.slim(sv));
+      el.classList.toggle('on', on);
+      toast(on ? 'Watch later mein save hua' : 'Watch later se hata diya');
+      break;
+    }
+    case 'sshare': shareVideo(id, (V.get(id) || {}).title); break;
+    case 'ssub': {
+      const sv = V.get(id);
+      if (!sv || !sv.uploaderId) break;
+      const on = Store.toggle('subs', { id: sv.uploaderId, name: sv.uploader, avatar: sv.avatar || '' });
+      el.textContent = on ? 'Subscribed' : 'Subscribe';
+      el.classList.toggle('on', on);
+      toast(on ? 'Subscribed' : 'Unsubscribed');
+      break;
+    }
     case 'speed': {
-      if (!P.ready) { toast('Player abhi load ho raha hai'); break; }
-      const cur = P.yt.getPlaybackRate();
-      const rates = (P.yt.getAvailablePlaybackRates() || [0.5, 1, 1.5, 2]).filter((r) => r <= 2);
-      showMenu(el, rates.map((r) => ({ label: `${r}x${r === cur ? '  ✓' : ''}`, fn: () => P.yt.setPlaybackRate(r) })));
+      if (!Pl.ok()) { toast('Player abhi load ho raha hai'); break; }
+      const cur = Pl.rate();
+      showMenu(el, Pl.rates().map((r) => ({ label: `${r}x${r === cur ? '  ✓' : ''}`, fn: () => Pl.setRate(r) })));
       break;
     }
     case 'desc': if (!t.closest('a')) el.classList.toggle('open'); break;
     case 'seek':
       e.preventDefault();
       e.stopPropagation();
-      if (P.ready) { P.yt.seekTo(+el.dataset.t, true); $('#watch').scrollTo({ top: 0, behavior: 'smooth' }); }
+      if (Pl.ok()) { Pl.seek(+el.dataset.t); $('#watch').scrollTo({ top: 0, behavior: 'smooth' }); }
       break;
     case 'cmmore': loadComments(P.id, true); break;
     case 'cmretry': loadComments(P.id, P.comments && P.comments.items.length > 0); break;
@@ -718,8 +906,8 @@ $('#miniShield').addEventListener('click', () => expand());
 $('#miniTitle').addEventListener('click', () => expand());
 $('#miniClose').addEventListener('click', closePlayer);
 $('#miniPlay').addEventListener('click', () => {
-  if (!P.ready) return;
-  if (P.state === 1) P.yt.pauseVideo(); else P.yt.playVideo();
+  if (!Pl.ok()) return;
+  if (P.state === 1) Pl.pause(); else Pl.play();
 });
 
 window.addEventListener('popstate', () => {
@@ -734,11 +922,9 @@ document.addEventListener('keydown', (e) => {
 
 // mini player progress bar
 setInterval(() => {
-  if (!P.ready || !P.id || P.expanded || P.state !== 1) return;
-  try {
-    const d = P.yt.getDuration();
-    if (d > 0) $('#miniProg i').style.width = Math.min(100, (P.yt.getCurrentTime() / d) * 100) + '%';
-  } catch (e) { /* ignore */ }
+  if (!P.id || P.expanded || P.state !== 1 || !Pl.ok()) return;
+  const d = Pl.dur();
+  if (d > 0) $('#miniProg i').style.width = Math.min(100, (Pl.time() / d) * 100) + '%';
 }, 500);
 
 // ======================================================================= init
