@@ -78,6 +78,7 @@ body.has-mini.no-nav #view { padding-bottom: calc(60px + env(safe-area-inset-bot
 .scard { cursor: pointer; }
 .sthumb { aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background: var(--sv); }
 .sthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sthumb img.fb { transform: scale(1.35); }
 .scard .ctitle { font-size: 14px; margin-top: 8px; }
 
 /* ---------- search ---------- */
@@ -152,6 +153,9 @@ body.no-nav #nav { display: none; }
 .cm-f { display: flex; align-items: center; gap: 12px; margin-top: 6px; font-size: 12px; }
 .cm-f svg { width: 16px; height: 16px; }
 .heart { color: var(--red); }
+
+/* Short: vertical player */
+#watch.short:not(.mini) #playerBox { aspect-ratio: 9 / 16; width: auto; height: min(72vh, 680px); justify-self: center; max-width: 100%; }
 
 /* mini player */
 #watch.mini { inset: auto 0 calc(var(--nav) + env(safe-area-inset-bottom)) 0; height: 56px; display: flex; align-items: center; overflow: hidden; background: var(--sv); z-index: 25; }

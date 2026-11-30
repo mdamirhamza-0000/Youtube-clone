@@ -54,6 +54,7 @@ const Api = (() => {
     uploaderId: chId(i.uploaderUrl), avatar: i.uploaderAvatar || '',
     duration: typeof i.duration === 'number' ? i.duration : 0,
     views: i.views, uploaded: i.uploadedDate || i.uploadedText || '', short: !!i.isShort,
+    type: i.type || 'stream',
   });
 
   const iItem = (i) => ({
@@ -62,9 +63,11 @@ const Api = (() => {
     duration: i.liveNow ? -1 : (i.lengthSeconds || 0),
     views: i.viewCount != null ? i.viewCount : (i.viewCountText || ''),
     uploaded: i.publishedText || '', short: false,
+    type: i.type || 'video',
   });
 
-  const good = (list) => list.filter((x) => x.id && x.title);
+  // Sirf asli videos: community post / poll / channel / playlist (type alag ya duration 0) hata do
+  const good = (list) => list.filter((x) => x.id && x.title && x.duration !== 0 && (!x.type || x.type === 'stream' || x.type === 'video' || x.type === 'shortVideo'));
 
   // ---------- search ----------
   async function pSearch(b, q) {

@@ -234,7 +234,7 @@ function shortsScreen() {
   // Alag-alag queries try karo; jo Short (<= 61 sec) de, wahi dikhao
   const qs = ['NEET shorts', '#shorts NEET', 'physics shorts', 'chemistry shorts', 'biology shorts', 'motivation shorts'];
   const st = { qi: 0, next: null, seen: new Set(), fails: 0 };
-  const isShort = (v) => v.short || (v.duration > 0 && v.duration <= 61) || /#shorts?\b/i.test(v.title);
+  const isShort = (v) => v.duration > 0 && v.duration <= 61; // sirf asli Short (pakki duration)
   infinite($('#shorts'), async () => {
     for (let tries = 0; tries < qs.length * 2; tries++) {
       if (st.qi >= qs.length) return { items: [], next: null };
@@ -479,6 +479,7 @@ function openVideo(id, keepMini = false) {
   P.comments = null;
   P.disliked = false;
   P.loading = true;
+  $('#watch').classList.toggle('short', !!(v && v.duration > 0 && v.duration <= 61));
   if (v) Store.push('history', Store.slim(v));
   if (keepMini) $('#watch').classList.remove('hidden'); else expand();
   $('#ytErr').classList.add('hidden');

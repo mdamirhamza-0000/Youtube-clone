@@ -28,7 +28,13 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
 
     private static final String HOST = "appassets.androidplatform.net";
-    private static final String HOME = "https://" + HOST + "/assets/index.html";
+    /** APK ke andar bundled copy (offline / Pages na khule to fallback). */
+    private static final String LOCAL = "https://" + HOST + "/assets/index.html";
+    /** Asli site: GitHub Pages. Isse web update hote hi app mein dikhta hai, APK dobara install nahi karna padta. */
+    private static final String PAGES_HOST = "mdamirhamza-0000.github.io";
+    private static final String HOME = "https://" + PAGES_HOST + "/Youtube-clone/";
+
+    private boolean usingLocal = false;
 
     private WebView web;
     private FrameLayout root;
@@ -68,10 +74,28 @@ public class MainActivity extends Activity {
                 return loader.shouldInterceptRequest(r.getUrl());
             }
 
+            /** Pages load na ho paye (offline / error) to bundled copy chalao. */
+            private void fallback(WebView v, WebResourceRequest r) {
+                if (usingLocal || !r.isForMainFrame() || !PAGES_HOST.equals(r.getUrl().getHost())) return;
+                usingLocal = true;
+                String q = r.getUrl().getQuery();
+                v.loadUrl(LOCAL + (q == null ? "" : "?" + q));
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                fallback(v, r);
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+                if (e.getStatusCode() >= 400) fallback(v, r);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
-                if (HOST.equals(u.getHost())) return false;
+                if (HOST.equals(u.getHost()) || PAGES_HOST.equals(u.getHost())) return false;
                 if (u.getFragment() != null && u.getFragment().startsWith("ytdl=")) {
                     download(u);
                     return true;
@@ -112,6 +136,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String base() {
+        return usingLocal ? LOCAL : HOME;
+    }
+
     /** youtube.com / youtu.be link se aaye to seedha video kholo (?v=ID). */
     private String urlFor(Intent i) {
         Uri d = i == null ? null : i.getData();
@@ -129,9 +157,9 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            if (id != null && id.matches("[\\w-]{11}")) return HOME + "?v=" + id;
+            if (id != null && id.matches("[\\w-]{11}")) return base() + "?v=" + id;
         }
-        return HOME;
+        return base();
     }
 
     @Override

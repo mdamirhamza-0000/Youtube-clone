@@ -95,7 +95,7 @@ const row = (v, trailing = '') => `<article class="vrow" data-act="play" data-id
   <div class="cinfo"><h3 class="ctitle">${esc(v.title)}</h3><p class="cmeta wrap">${esc(meta(v))}</p></div>${trailing}</article>`;
 
 const shortCard = (v) => `<article class="scard" data-act="play" data-id="${esc(v.id)}">
-  <div class="sthumb"><img loading="lazy" alt="" src="${Api.thumb(v.id)}"></div>
+  <div class="sthumb"><img loading="lazy" alt="" src="https://i.ytimg.com/vi/${esc(v.id)}/oar2.jpg" onerror="this.onerror=null;this.src='${Api.thumb(v.id)}';this.classList.add('fb')"></div>
   <h3 class="ctitle">${esc(v.title)}</h3><p class="cmeta">${esc(fmtViews(v.views))}</p></article>`;
 
 const spinner = '<div class="center"><div class="spin"></div></div>';
