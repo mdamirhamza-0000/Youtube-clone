@@ -1,10 +1,13 @@
 package com.youtubeclone.web;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -14,6 +17,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -68,6 +72,10 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if (HOST.equals(u.getHost())) return false;
+                if (u.getFragment() != null && u.getFragment().startsWith("ytdl=")) {
+                    download(u);
+                    return true;
+                }
                 openExternal(u);
                 return true;
             }
@@ -131,6 +139,29 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (intent.getData() != null) web.loadUrl(urlFor(intent));
+    }
+
+    /** Web app ke Download dialog ke links (#ytdl=<naam>.<ext>) DownloadManager se save hote hain. */
+    private void download(Uri u) {
+        try {
+            String name = u.getFragment().substring("ytdl=".length()).replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (name.isEmpty()) name = "video_" + System.currentTimeMillis() + ".mp4";
+            String url = u.buildUpon().fragment(null).build().toString();
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setTitle(name);
+            req.addRequestHeader("User-Agent", web.getSettings().getUserAgentString());
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            if (Build.VERSION.SDK_INT >= 29) {
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "YouTube Clone/" + name);
+            } else {
+                req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name);
+            }
+            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
+            Toast.makeText(this, "Download shuru: " + name, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Download nahi ho paya", Toast.LENGTH_SHORT).show();
+            openExternal(u.buildUpon().fragment(null).build());
+        }
     }
 
     private void openExternal(Uri u) {

@@ -231,10 +231,27 @@ function searchScreen(q) {
 // ======================================================================= shorts
 function shortsScreen() {
   view.innerHTML = `${head()}<div id="shorts" class="sgrid"></div>`;
-  infinite($('#shorts'), async (next) => {
-    const r = await Api.search('NEET shorts', next || undefined);
-    return { items: r.items.filter((v) => v.short || (v.duration > 0 && v.duration <= 60)), next: r.next };
-  }, { render: shortCard, empty: '<div class="center muted">Koi Short nahi mila.</div>' });
+  // Alag-alag queries try karo; jo Short (<= 61 sec) de, wahi dikhao
+  const qs = ['NEET shorts', '#shorts NEET', 'physics shorts', 'chemistry shorts', 'biology shorts', 'motivation shorts'];
+  const st = { qi: 0, next: null, seen: new Set(), fails: 0 };
+  const isShort = (v) => v.short || (v.duration > 0 && v.duration <= 61) || /#shorts?\b/i.test(v.title);
+  infinite($('#shorts'), async () => {
+    for (let tries = 0; tries < qs.length * 2; tries++) {
+      if (st.qi >= qs.length) return { items: [], next: null };
+      try {
+        const r = await Api.search(qs[st.qi], st.next);
+        st.next = r.next;
+        if (!r.next) { st.qi++; st.next = null; }
+        const items = r.items.filter((v) => isShort(v) && !st.seen.has(v.id));
+        items.forEach((v) => st.seen.add(v.id));
+        if (items.length) return { items, next: 1 };
+      } catch (e) {
+        if (++st.fails > 3) throw e;
+        st.qi++; st.next = null;
+      }
+    }
+    return { items: [], next: null };
+  }, { render: shortCard, empty: '<div class="center muted">Koi Short nahi mila. Refresh karke dekho ya baad mein try karo.</div>' });
 }
 
 // ======================================================================= subscriptions / you / lists
@@ -486,8 +503,20 @@ async function loadDetails(id) {
   } catch (e) {
     if (P.id !== id) return;
     P.detailErr = e.message;
-  } finally {
-    if (P.id === id) { P.loading = false; paintInfo(); paintSide(); }
+  }
+  if (P.id !== id) return;
+  P.loading = false;
+  paintInfo();
+  paintSide();
+  // API se related na mile to title se search karke dikhao
+  if (!P.related.length) {
+    try {
+      const rel = reg(await Api.relatedBySearch(P.info));
+      if (P.id !== id) return;
+      P.related = rel;
+      P.detailErr = '';
+    } catch (e) { /* neeche message dikhega */ }
+    if (P.id === id) paintSide();
   }
 }
 
@@ -556,14 +585,26 @@ function paintComments() {
   el.innerHTML = `<h3 class="cm-title">Comments</h3>${body}`;
 }
 
-function openDownload() {
-  const st = P.info.streams;
-  const list = (arr) => arr.slice(0, 8).map((s) => `<a class="dl" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('');
-  const has = st && (st.video.length || st.audio.length);
-  showDialog(`<h3>Download</h3>${has
-    ? `${st.video.length ? `<h4>Video (awaaz ke saath)</h4>${list(st.video)}` : ''}${st.audio.length ? `<h4>Sirf audio</h4>${list(st.audio)}` : ''}<p class="muted small">Link khulne par video par long-press / ⋮ menu se "Download" chuno.</p>`
-    : '<p class="muted">Download links abhi nahi mile (API instance ne streams nahi diye). Thodi der baad try karo ya Settings mein dusra instance daalo.</p>'}
-    <button class="btn" data-act="closedlg">Close</button>`);
+async function openDownload() {
+  const id = P.id;
+  const hasAny = (st) => st && (st.video.length || st.audio.length);
+  const paint = (body) => showDialog(`<h3>Download</h3>${body}<button class="btn" data-act="closedlg">Close</button>`);
+  const links = (st) => {
+    const name = encodeURIComponent((P.info.title || id).slice(0, 80));
+    const list = (arr, ext) => arr.slice(0, 8).map((s) => `<a class="dl" href="${esc(s.url)}#ytdl=${name}.${ext}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('');
+    return `${st.video.length ? `<h4>Video (awaaz ke saath)</h4>${list(st.video, 'mp4')}` : ''}${st.audio.length ? `<h4>Sirf audio</h4>${list(st.audio, 'm4a')}` : ''}`;
+  };
+  if (hasAny(P.info.streams)) { paint(links(P.info.streams)); return; }
+  paint('<div class="center"><div class="spin"></div></div><p class="muted center">Download links dhoond raha hoon…</p>');
+  try {
+    const st = await Api.streams(id);
+    if (P.id !== id) return;
+    P.info.streams = st;
+    paint(links(st));
+  } catch (e) {
+    if (P.id !== id) return;
+    paint('<p class="muted">Is video ke download links kisi bhi instance se nahi mile (YouTube aksar inhe block kar deta hai). Thodi der baad try karo ya You → Settings mein apna Piped/Invidious instance daalo.</p>');
+  }
 }
 
 function toggleSub(item) {

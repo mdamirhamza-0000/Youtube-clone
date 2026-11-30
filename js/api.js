@@ -41,8 +41,7 @@ const Api = (() => {
 
   /** Sabhi tasks ek saath chalao; pehla successful result jeet jaata hai. */
   function any(tasks) {
-    return Promise.any(tasks.map((f) => f())).catch(() => {
-      throw new Error('Koi API instance jawab nahi de raha. Internet check karo, ya You → Settings mein apna Piped/Invidious instance daalo.');
+    return Promise.any(tasks.map((f) => f())).catch(() => {      throw new Error('Koi API instance jawab nahi de raha. Internet check karo, ya You → Settings mein apna Piped/Invidious instance daalo.');
     });
   }
 
@@ -170,10 +169,23 @@ const Api = (() => {
   async function pChannel(b, id) {
     const d = await getJSON(`${b}/channel/${id}`, 10000);
     if (!d || !d.name) throw new Error('bad');
+    let rel = d.relatedStreams || [];
+    let nextpage = d.nextpage;
+    // Naye Piped mein videos "tabs" ke andar hote hain
+    if (!rel.length && Array.isArray(d.tabs)) {
+      const tab = d.tabs.find((t) => t && t.name === 'videos') || d.tabs.find((t) => t && t.name === 'shorts');
+      if (tab && tab.data) {
+        try {
+          const t = await getJSON(`${b}/channels/tabs?data=${enc(tab.data)}`, 10000);
+          rel = t.content || [];
+          nextpage = t.nextpage;
+        } catch (e) { /* khaali rahega, search fallback chalega */ }
+      }
+    }
     return {
       info: { id, name: d.name, avatar: d.avatarUrl || '', subs: typeof d.subscriberCount === 'number' ? d.subscriberCount : -1, desc: d.description || '' },
-      items: good((d.relatedStreams || []).map(pItem)).map((v) => ({ ...v, uploader: v.uploader || d.name, uploaderId: v.uploaderId || id, avatar: v.avatar || d.avatarUrl || '' })),
-      next: d.nextpage ? { prov: 'p', base: b, token: d.nextpage, id } : null,
+      items: good(rel.map(pItem)).map((v) => ({ ...v, uploader: v.uploader || d.name, uploaderId: v.uploaderId || id, avatar: v.avatar || d.avatarUrl || '' })),
+      next: nextpage ? { prov: 'p', base: b, token: nextpage, id } : null,
     };
   }
   async function pChannelNext(n) {
@@ -201,9 +213,42 @@ const Api = (() => {
       next: vs.continuation ? { ...n, token: vs.continuation } : null,
     };
   }
-  function channel(id, next) {
+  async function channel(id, next) {
     if (next) return next.prov === 'p' ? pChannelNext(next) : iChannelNext(next);
-    return any([...pBases().map((b) => () => pChannel(b, id)), ...iBases().map((b) => () => iChannel(b, id))]);
+    // Aisa instance chuno jo videos bhi de; sirf info wala mile to search se videos bharo
+    const tasks = [...pBases().map((b) => () => pChannel(b, id)), ...iBases().map((b) => () => iChannel(b, id))];
+    let r;
+    try {
+      r = await Promise.any(tasks.map((f) => f().then((x) => { if (!x.items.length) throw new Error('no videos'); return x; })));
+    } catch (e) {
+      r = await any(tasks); // info to mil jaye
+    }
+    if (!r.items.length && r.info.name) {
+      try {
+        const s = await search(r.info.name);
+        const mine = s.items.filter((v) => v.uploaderId === id);
+        const byName = s.items.filter((v) => v.uploader === r.info.name);
+        r.items = (mine.length ? mine : byName).map((v) => ({ ...v, avatar: v.avatar || r.info.avatar }));
+        r.next = null;
+      } catch (e) { /* khaali */ }
+    }
+    return r;
+  }
+
+  // ---------- related videos (API ne na diye to search se) ----------
+  async function relatedBySearch(v) {
+    const words = String(v.title || '').replace(/[|\-–—:()\[\]#]+/g, ' ').split(/\s+/).filter(Boolean).slice(0, 7).join(' ');
+    const q = words || v.uploader;
+    if (!q) return [];
+    const r = await search(q);
+    return r.items.filter((x) => x.id !== v.id && x.duration !== 0);
+  }
+
+  // ---------- download: sirf wahi instance jo asal mein streams de ----------
+  function streams(id) {
+    const has = (d) => d.streams && (d.streams.video.length || d.streams.audio.length);
+    const wrap = (f) => () => f().then((d) => { if (!has(d)) throw new Error('no streams'); return d.streams; });
+    return any([...pBases().map((b) => wrap(() => pVideo(b, id))), ...iBases().map((b) => wrap(() => iVideo(b, id)))]);
   }
 
   // ---------- search suggestions (Google ka public suggest endpoint, JSONP) ----------
@@ -227,5 +272,5 @@ const Api = (() => {
     });
   }
 
-  return { thumb, search, video, comments, channel, suggest };
+  return { thumb, search, video, comments, channel, suggest, relatedBySearch, streams };
 })();
