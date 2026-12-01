@@ -299,26 +299,35 @@ function shortsScreen() {
   }, { root: scroller, threshold: [0.6] });
   const watch = () => document.querySelectorAll('.sslide:not([data-obs])').forEach((n) => { n.dataset.obs = '1'; SH.io.observe(n); });
 
-  // Alag-alag queries try karo; sirf asli Short (duration 1..61 sec) rakho
-  const qs = ['NEET shorts', '#shorts NEET', 'physics shorts', 'chemistry shorts', 'biology shorts', 'motivation shorts'];
-  const st = { qi: 0, next: null, seen: new Set(), fails: 0 };
-  const isShort = (v) => v.duration > 0 && v.duration <= 61;
+  // Kai queries ek saath; Shorts ab 3 minute tak ke ho sakte hain, isliye <= 180s (61s se lambe tabhi jab Short ke roop mein flagged hon)
+  const topics = ['', 'neet', 'physics', 'chemistry', 'biology', 'motivation', 'study', 'science', 'facts', 'gk', 'funny', 'trending'];
+  const qs = topics.map((t) => ({ q: `#shorts ${t}`.trim(), next: null, done: false, fails: 0 }));
+  const seen = new Set();
+  const isShort = (v) => v.duration > 0 && v.duration <= 180 && (v.short || v.duration <= 61 || /#shorts?\b/i.test(v.title));
+  let rr = 0, netFails = 0;
   infinite($('#shorts'), async () => {
-    for (let tries = 0; tries < qs.length * 2; tries++) {
-      if (st.qi >= qs.length) return { items: [], next: null };
-      try {
-        const r = await Api.search(qs[st.qi], st.next);
-        st.next = r.next;
-        if (!r.next) { st.qi++; st.next = null; }
-        const items = r.items.filter((v) => isShort(v) && !st.seen.has(v.id));
-        items.forEach((v) => st.seen.add(v.id));
-        if (items.length) return { items, next: 1 };
-      } catch (e) {
-        if (++st.fails > 3) throw e;
-        st.qi++; st.next = null;
-      }
+    for (let round = 0; round < 6; round++) {
+      const active = qs.filter((x) => !x.done);
+      if (!active.length) return { items: [], next: null };
+      const batch = [0, 1, 2].map((i) => active[(rr + i) % active.length]).filter((x, i, arr) => arr.indexOf(x) === i);
+      rr += 3;
+      const res = await Promise.all(batch.map(async (q) => {
+        try {
+          const r = await Api.search(q.q, q.next);
+          q.next = r.next;
+          if (!r.next) q.done = true;
+          return r.items;
+        } catch (e) {
+          if (++q.fails >= 2) q.done = true;
+          return null;
+        }
+      }));
+      if (res.every((r) => r === null)) { if (++netFails >= 3) throw new Error('Shorts load nahi hue. Internet check karo ya thodi der baad try karo.'); continue; }
+      const items = [];
+      res.flat().forEach((v) => { if (v && isShort(v) && !seen.has(v.id)) { seen.add(v.id); items.push(v); } });
+      if (items.length) return { items, next: 1 };
     }
-    return { items: [], next: null };
+    return { items: [], next: qs.some((x) => !x.done) ? 1 : null };
   }, { render: shortSlide, onAdd: watch, empty: '<div class="center muted sempty">Koi Short nahi mila. Refresh karke dekho ya baad mein try karo.</div>' });
 }
 
