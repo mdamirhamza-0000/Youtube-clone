@@ -376,6 +376,9 @@ function settingsScreen() {
     <button class="btn" data-act="saveinst">Save</button>
     <h4>Data</h4>
     <div class="chips wrap"><button class="chip" data-act="clear" data-list="history">History clear karo</button><button class="chip" data-act="clear" data-list="recent">Search history clear karo</button></div>
+    <h4>Version</h4>
+    <p class="muted small">Site: ${esc(location.host)}<br>Update: ${esc(document.lastModified)}</p>
+    <button class="btn" data-act="reload">Naya version load karo</button>
     <p class="muted small">Yeh YouTube ka official app/website nahi hai. Video YouTube ke embedded player se chalta hai.</p></div>`;
 }
 
@@ -818,6 +821,15 @@ document.addEventListener('click', (e) => {
       Store.clear(el.dataset.list);
       toast('Clear ho gaya');
       route();
+      break;
+    case 'reload':
+      (async () => {
+        try {
+          if ('serviceWorker' in navigator) (await navigator.serviceWorker.getRegistrations()).forEach((r) => r.unregister());
+          if (window.caches) (await caches.keys()).forEach((k) => caches.delete(k));
+        } catch (err) { /* ignore */ }
+        location.reload();
+      })();
       break;
     case 'adfree': Store.setSetting('adfree', el.dataset.v); route(); break;
     case 'theme': Store.setSetting('theme', el.dataset.v); applyTheme(); route(); break;
