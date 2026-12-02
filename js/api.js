@@ -82,7 +82,7 @@ const Api = (() => {
   }
   async function iSearch(b, q, page) {
     const dur = /#shorts/i.test(q) ? '&duration=short' : ''; // Invidious: 4 min se chhote videos
-    const d = await getJSON(`${b}/api/v1/search?q=${enc(q)}&type=video&page=${page}${dur}`);
+    const d = await getJSON(`${b}/api/v1/search?q=${enc(q)}&type=video&region=IN&page=${page}${dur}`);
     const items = good((Array.isArray(d) ? d : []).filter((x) => x.videoId).map(iItem));
     if (!items.length && page === 1) throw new Error('empty');
     return { items, next: items.length ? { prov: 'i', base: b, page: page + 1, q } : null };

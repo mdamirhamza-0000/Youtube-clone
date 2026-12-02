@@ -299,11 +299,21 @@ function shortsScreen() {
   }, { root: scroller, threshold: [0.6] });
   const watch = () => document.querySelectorAll('.sslide:not([data-obs])').forEach((n) => { n.dataset.obs = '1'; SH.io.observe(n); });
 
-  // Kai queries ek saath; Shorts ab 3 minute tak ke ho sakte hain, isliye <= 180s (61s se lambe tabhi jab Short ke roop mein flagged hon)
-  const topics = ['', 'neet', 'physics', 'chemistry', 'biology', 'motivation', 'study', 'science', 'facts', 'gk', 'funny', 'trending'];
-  const qs = topics.map((t) => ({ q: `#shorts ${t}`.trim(), next: null, done: false, fails: 0 }));
+  // Sirf in topics ke Shorts: NEET / education / medical / health / unki news. Hindi + India par zor.
+  const topics = [
+    'neet 2027', 'neet ug hindi', 'neet physics', 'neet chemistry', 'neet biology', 'ncert biology hindi', 'neet pyq', 'neet strategy motivation',
+    'mbbs doctor', 'aiims', 'medical student india', 'doctor health tips hindi', 'health tips india', 'health news hindi', 'medical news india',
+    'human body facts hindi', 'nutrition diet india', 'study tips hindi', 'board exam class 12 hindi', 'education news india', 'neet result counselling news',
+  ];
+  const qs = topics.map((t) => ({ q: `#shorts ${t}`, next: null, done: false, fails: 0 }));
   const seen = new Set();
   const isShort = (v) => v.duration > 0 && v.duration <= 180 && (v.short || v.duration <= 61 || /#shorts?\b/i.test(v.title));
+  // Topic: education / NEET / medical / health / news
+  const TOPIC = /neet|nta\b|aiims|mbbs|medical|medicine|doctor|dr\.|health|hospital|nurs|pharm|disease|cancer|diabet|heart|vitamin|nutrition|diet|anatomy|human body|biology|physics|chemistry|ncert|cbse|board|exam|study|syllabus|class ?(9|10|11|12)|jee|pyq|result|counsel|education|school|college|university|news|नीट|परीक्षा|पढ़ाई|पढाई|स्वास्थ्य|सेहत|डॉक्टर|बायोलॉजी|फिजिक्स|केमिस्ट्री|रिजल्ट|शिक्षा|मेडिकल|दवा|बीमारी|इलाज|समाचार|खबर|न्यूज़|न्यूज|एम्स|कक्षा/i;
+  // India signal: Devanagari, Hindi/India words, Indian exams/coaching
+  const INDIA = /[\u0900-\u097F]|hindi|india|bharat|desi|neet|nta\b|ncert|cbse|aiims|jee|pyq|mbbs|upsc|ssc|wallah|unacademy|allen|aakash|vedantu|competishun|motion|physicswallah|class ?(9|10|11|12)|नीट/i;
+  const text = (v) => `${v.title} ${v.uploader}`;
+  const loose = new Map();
   let rr = 0, netFails = 0;
   infinite($('#shorts'), async () => {
     for (let round = 0; round < 6; round++) {
@@ -324,8 +334,18 @@ function shortsScreen() {
       }));
       if (res.every((r) => r === null)) { if (++netFails >= 3) throw new Error('Shorts load nahi hue. Internet check karo ya thodi der baad try karo.'); continue; }
       const items = [];
-      res.flat().forEach((v) => { if (v && isShort(v) && !seen.has(v.id)) { seen.add(v.id); items.push(v); } });
+      res.flat().forEach((v) => {
+        if (!v || !isShort(v) || seen.has(v.id) || !TOPIC.test(text(v))) return;
+        if (INDIA.test(text(v))) { seen.add(v.id); items.push(v); } else if (!loose.has(v.id)) loose.set(v.id, v);
+      });
       if (items.length) return { items, next: 1 };
+    }
+    // kai round mein Indian Short nahi mila: topic wale baaki (non-Indian) dikha do, khaali screen se behtar
+    if (loose.size) {
+      const rest = [...loose.values()].filter((v) => !seen.has(v.id));
+      rest.forEach((v) => seen.add(v.id));
+      loose.clear();
+      if (rest.length) return { items: rest, next: 1 };
     }
     return { items: [], next: qs.some((x) => !x.done) ? 1 : null };
   }, { render: shortSlide, onAdd: watch, empty: '<div class="center muted sempty">Koi Short nahi mila. Refresh karke dekho ya baad mein try karo.</div>' });
