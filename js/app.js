@@ -277,6 +277,19 @@ async function activateShort(el) {
     v.loop = true; v.playsInline = true; v.autoplay = true;
     v.setAttribute('playsinline', '');
     v.onerror = () => { if (qi < q.length - 1) { qi++; v.src = q[qi].url; v.play().catch(() => {}); } else embed(); };
+    // Asli Short vertical hota hai: landscape video ko feed se hatao, vertical ko poori screen par bharo
+    v.onloadedmetadata = () => {
+      const ar = v.videoWidth / (v.videoHeight || 1);
+      if (ar > 1.05) {
+        const nx = el.nextElementSibling;
+        deactivateShort(el);
+        if (SH.active === el) SH.active = null;
+        el.remove();
+        if (nx) { nx.scrollIntoView(); activateShort(nx); }
+      } else if (ar < 0.75) {
+        v.style.objectFit = 'cover';
+      }
+    };
     v.onpause = () => el.classList.toggle('paused', true);
     v.onplay = () => el.classList.toggle('paused', false);
     v.src = q[qi].url;
